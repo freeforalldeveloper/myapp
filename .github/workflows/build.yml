@@ -30,8 +30,8 @@ jobs:
                   applicationId 'com.example.nrelocal'
                   minSdk 26
                   targetSdk 34
-                  versionCode 1
-                  versionName '1.0'
+                  versionCode 2
+                  versionName '2.0'
               }
           }
           EOF
@@ -58,24 +58,21 @@ jobs:
           import android.net.wifi.WifiManager;
           import android.os.Bundle;
           import android.widget.*;
-          import java.io.InputStream;
+          import java.io.*;
           import java.net.*;
+          import java.util.*;
           public class MainActivity extends Activity {
-              TextView log;
+              TextView log; int tid = 1;
               String loggerIp = "192.168.100.35";
-              protected void onCreate(Bundle b) {
+              Socket socket; InputStream in; OutputStream out;
+              protected void onCreate(Bundle b){
                   super.onCreate(b);
                   LinearLayout l = new LinearLayout(this);
-                  l.setOrientation(LinearLayout.VERTICAL);
-                  l.setPadding(40,40,40,40);
-                  Button btn = new Button(this);
-                  btn.setText("CONNECT LOGGER");
-                  log = new TextView(this);
-                  log.setTextSize(14);
-                  ScrollView s = new ScrollView(this);
-                  s.addView(log);
-                  l.addView(btn); l.addView(s);
-                  setContentView(l);
+                  l.setOrientation(LinearLayout.VERTICAL); l.setPadding(40,40,40,40);
+                  Button btn = new Button(this); btn.setText("CONNECT + TEST V2");
+                  log = new TextView(this); log.setTextSize(13);
+                  ScrollView s = new ScrollView(this); s.addView(log);
+                  l.addView(btn); l.addView(s); setContentView(l);
                   btn.setOnClickListener(v -> new Thread(this::start).start());
               }
               void show(String t){ runOnUiThread(() -> log.append(t + "\n")); }
@@ -84,32 +81,101 @@ jobs:
                   int ip = wm.getConnectionInfo().getIpAddress();
                   return (ip&0xff)+"."+((ip>>8)&0xff)+"."+((ip>>16)&0xff)+"."+((ip>>24)&0xff);
               }
+              int crc(byte[] d){
+                  int c = 0;
+                  for(byte x : d){ c ^= (x & 0xff) << 8;
+                      for(int i=0;i<8;i++) c = ((c & 0x8000)!=0) ? ((c<<1)^0x1021)&0xffff : (c<<1)&0xffff; }
+                  return c;
+              }
+              byte[] withCrc(String content, boolean escape){
+                  byte[] c = content.getBytes(); int v = crc(c);
+                  int hi = (v>>8)&0xff, lo = v&0xff;
+                  if(escape){ if(hi==0x28||hi==0x0a||hi==0x0d) hi++; if(lo==0x28||lo==0x0a||lo==0x0d) lo++; }
+                  byte[] r = new byte[c.length+3];
+                  System.arraycopy(c,0,r,0,c.length);
+                  r[c.length]=(byte)hi; r[c.length+1]=(byte)lo; r[c.length+2]='\r';
+                  return r;
+              }
+              byte[] frame(int devcode, int addr, int fc, byte[] payload){
+                  int total = 8 + payload.length;
+                  byte[] r = new byte[total];
+                  r[0]=(byte)(tid>>8); r[1]=(byte)tid; tid++;
+                  r[2]=(byte)(devcode>>8); r[3]=(byte)devcode;
+                  int wl = total - 6; r[4]=(byte)(wl>>8); r[5]=(byte)wl;
+                  r[6]=(byte)addr; r[7]=(byte)fc;
+                  System.arraycopy(payload,0,r,8,payload.length);
+                  return r;
+              }
+              void sendHeartbeat() throws Exception {
+                  Calendar cal = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
+                  byte[] p = new byte[8];
+                  p[0]=(byte)(cal.get(Calendar.YEAR)-2000); p[1]=(byte)(cal.get(Calendar.MONTH)+1);
+                  p[2]=(byte)cal.get(Calendar.DAY_OF_MONTH); p[3]=(byte)cal.get(Calendar.HOUR_OF_DAY);
+                  p[4]=(byte)cal.get(Calendar.MINUTE); p[5]=(byte)cal.get(Calendar.SECOND);
+                  p[6]=0; p[7]=60;
+                  out.write(frame(0,1,1,p)); out.flush();
+                  show("Heartbeat sent");
+              }
+              byte[] readExact(int n) throws Exception {
+                  byte[] r = new byte[n]; int got = 0;
+                  while(got < n){ int k = in.read(r,got,n-got); if(k<0) throw new EOFException("closed"); got += k; }
+                  return r;
+              }
+              // returns payload, sets lastFc/lastDev
+              int lastFc, lastDev, lastAddr;
+              byte[] readFrame() throws Exception {
+                  byte[] h = readExact(8);
+                  lastDev = ((h[2]&0xff)<<8)|(h[3]&0xff);
+                  int wl = ((h[4]&0xff)<<8)|(h[5]&0xff);
+                  lastAddr = h[6]&0xff; lastFc = h[7]&0xff;
+                  int plen = wl + 6 - 8;
+                  byte[] p = plen > 0 ? readExact(plen) : new byte[0];
+                  show("RX fc="+lastFc+" devcode="+lastDev+" addr="+lastAddr+" len="+plen);
+                  show("TXT: " + new String(p).replaceAll("[^\\x20-\\x7E]","."));
+                  return p;
+              }
+              void probe(String name, byte[] payload, int devcode, int addr){
+                  try{
+                      show("--- TRY " + name + " devcode=" + devcode + " addr=" + addr);
+                      out.write(frame(devcode,addr,4,payload)); out.flush();
+                      socket.setSoTimeout(4000);
+                      long end = System.currentTimeMillis() + 4000;
+                      while(System.currentTimeMillis() < end){
+                          byte[] p = readFrame();
+                          if(lastFc == 4){ show("*** ANSWER " + name); return; }
+                      }
+                  }catch(Exception e){ show("no answer: " + e.getMessage()); }
+              }
               void start(){
                   try{
-                      String myIp = phoneIp();
-                      show("Phone IP: " + myIp);
-                      ServerSocket server = new ServerSocket(8899);
-                      server.setSoTimeout(30000);
-                      show("Listening TCP 8899...");
-                      byte[] msg = ("set>server=" + myIp + ":8899;\r\n").getBytes();
-                      DatagramSocket udp = new DatagramSocket();
-                      udp.send(new DatagramPacket(msg, msg.length, InetAddress.getByName(loggerIp), 58899));
-                      udp.close();
-                      show("UDP sent to " + loggerIp + ":58899");
-                      Socket socket = server.accept();
-                      show("CONNECTED from " + socket.getInetAddress().getHostAddress());
-                      InputStream in = socket.getInputStream();
-                      byte[] buf = new byte[2048];
-                      int n;
-                      while((n = in.read(buf)) > 0){
-                          StringBuilder hex = new StringBuilder();
-                          for(int i=0;i<n;i++) hex.append(String.format("%02X ", buf[i]));
-                          show("RX " + n + " bytes");
-                          show("HEX: " + hex);
-                          show("TXT: " + new String(buf,0,n).replaceAll("[^\\x20-\\x7E]","."));
+                      String myIp = phoneIp(); show("Phone IP: " + myIp);
+                      ServerSocket server = new ServerSocket();
+                      server.setReuseAddress(true);
+                      server.bind(new InetSocketAddress(8899));
+                      server.setSoTimeout(60000);
+                      show("Listening 8899, calling logger...");
+                      for(int i=0;i<3;i++){
+                          byte[] msg = ("set>server=" + myIp + ":8899;").getBytes();
+                          DatagramSocket udp = new DatagramSocket();
+                          udp.send(new DatagramPacket(msg,msg.length,InetAddress.getByName(loggerIp),58899));
+                          udp.close(); Thread.sleep(1000);
                       }
-                      show("Disconnected");
-                  }catch(Exception e){ show("ERROR: " + e.getMessage()); }
+                      socket = server.accept(); server.close();
+                      show("CONNECTED " + socket.getInetAddress().getHostAddress());
+                      in = socket.getInputStream(); out = socket.getOutputStream();
+                      sendHeartbeat();
+                      socket.setSoTimeout(10000);
+                      byte[] p = readFrame();
+                      show("Logger PN: " + new String(p).trim());
+                      probe("P17 PI", withCrc("^P005PI", true), 2452, 1);
+                      probe("P17 PI", withCrc("^P005PI", true), 2452, 255);
+                      probe("PI18 PI", withCrc("^P005PI", false), 2452, 1);
+                      probe("PI18 PI", withCrc("^P005PI", false), 258, 1);
+                      probe("PI30 QPI", withCrc("QPI", true), 2452, 1);
+                      probe("PI30 QPI", withCrc("QPI", true), 2452, 255);
+                      probe("PI30 QPI", withCrc("QPI", true), 2452, 5);
+                      show("DONE. Screenshot bhejo.");
+                  }catch(Exception e){ show("ERROR: " + e); }
               }
           }
           EOF
