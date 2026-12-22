@@ -30,8 +30,8 @@ jobs:
                   applicationId 'com.example.nrelocal'
                   minSdk 26
                   targetSdk 34
-                  versionCode 2
-                  versionName '2.0'
+                  versionCode 4
+                  versionName '4.0'
               }
           }
           EOF
@@ -55,6 +55,7 @@ jobs:
           package com.example.nrelocal;
           import android.app.Activity;
           import android.content.Context;
+          import android.graphics.Color;
           import android.net.wifi.WifiManager;
           import android.os.Bundle;
           import android.widget.*;
@@ -62,20 +63,21 @@ jobs:
           import java.net.*;
           import java.util.*;
           public class MainActivity extends Activity {
-              TextView log; int tid = 1;
+              TextView screen; int tid = 1;
               String loggerIp = "192.168.100.35";
               Socket socket; InputStream in; OutputStream out;
+              int lastFc;
               protected void onCreate(Bundle b){
                   super.onCreate(b);
-                  LinearLayout l = new LinearLayout(this);
-                  l.setOrientation(LinearLayout.VERTICAL); l.setPadding(40,40,40,40);
-                  Button btn = new Button(this); btn.setText("CONNECT + TEST V2");
-                  log = new TextView(this); log.setTextSize(13);
-                  ScrollView s = new ScrollView(this); s.addView(log);
-                  l.addView(btn); l.addView(s); setContentView(l);
-                  btn.setOnClickListener(v -> new Thread(this::start).start());
+                  ScrollView s = new ScrollView(this);
+                  screen = new TextView(this);
+                  screen.setTextSize(19); screen.setPadding(45,45,45,45);
+                  screen.setTextColor(Color.BLACK);
+                  screen.setText("Connecting...");
+                  s.addView(screen); setContentView(s);
+                  new Thread(this::runLoop).start();
               }
-              void show(String t){ runOnUiThread(() -> log.append(t + "\n")); }
+              void show(String t){ runOnUiThread(() -> screen.setText(t)); }
               String phoneIp(){
                   WifiManager wm = (WifiManager)getApplicationContext().getSystemService(Context.WIFI_SERVICE);
                   int ip = wm.getConnectionInfo().getIpAddress();
@@ -87,10 +89,11 @@ jobs:
                       for(int i=0;i<8;i++) c = ((c & 0x8000)!=0) ? ((c<<1)^0x1021)&0xffff : (c<<1)&0xffff; }
                   return c;
               }
-              byte[] withCrc(String content, boolean escape){
+              byte[] withCrc(String content){
                   byte[] c = content.getBytes(); int v = crc(c);
                   int hi = (v>>8)&0xff, lo = v&0xff;
-                  if(escape){ if(hi==0x28||hi==0x0a||hi==0x0d) hi++; if(lo==0x28||lo==0x0a||lo==0x0d) lo++; }
+                  if(hi==0x28||hi==0x0a||hi==0x0d) hi++;
+                  if(lo==0x28||lo==0x0a||lo==0x0d) lo++;
                   byte[] r = new byte[c.length+3];
                   System.arraycopy(c,0,r,0,c.length);
                   r[c.length]=(byte)hi; r[c.length+1]=(byte)lo; r[c.length+2]='\r';
@@ -114,65 +117,359 @@ jobs:
                   p[4]=(byte)cal.get(Calendar.MINUTE); p[5]=(byte)cal.get(Calendar.SECOND);
                   p[6]=0; p[7]=60;
                   out.write(frame(0,1,1,p)); out.flush();
-                  show("Heartbeat sent");
               }
               byte[] readExact(int n) throws Exception {
                   byte[] r = new byte[n]; int got = 0;
                   while(got < n){ int k = in.read(r,got,n-got); if(k<0) throw new EOFException("closed"); got += k; }
                   return r;
               }
-              // returns payload, sets lastFc/lastDev
-              int lastFc, lastDev, lastAddr;
               byte[] readFrame() throws Exception {
                   byte[] h = readExact(8);
-                  lastDev = ((h[2]&0xff)<<8)|(h[3]&0xff);
                   int wl = ((h[4]&0xff)<<8)|(h[5]&0xff);
-                  lastAddr = h[6]&0xff; lastFc = h[7]&0xff;
+                  lastFc = h[7]&0xff;
                   int plen = wl + 6 - 8;
-                  byte[] p = plen > 0 ? readExact(plen) : new byte[0];
-                  show("RX fc="+lastFc+" devcode="+lastDev+" addr="+lastAddr+" len="+plen);
-                  show("TXT: " + new String(p).replaceAll("[^\\x20-\\x7E]","."));
-                  return p;
+                  return plen > 0 ? readExact(plen) : new byte[0];
               }
-              void probe(String name, byte[] payload, int devcode, int addr){
-                  try{
-                      show("--- TRY " + name + " devcode=" + devcode + " addr=" + addr);
-                      out.write(frame(devcode,addr,4,payload)); out.flush();
-                      socket.setSoTimeout(4000);
-                      long end = System.currentTimeMillis() + 4000;
-                      while(System.currentTimeMillis() < end){
-                          byte[] p = readFrame();
-                          if(lastFc == 4){ show("*** ANSWER " + name); return; }
-                      }
-                  }catch(Exception e){ show("no answer: " + e.getMessage()); }
-              }
-              void start(){
-                  try{
-                      String myIp = phoneIp(); show("Phone IP: " + myIp);
-                      ServerSocket server = new ServerSocket();
-                      server.setReuseAddress(true);
-                      server.bind(new InetSocketAddress(8899));
-                      server.setSoTimeout(60000);
-                      show("Listening 8899, calling logger...");
-                      for(int i=0;i<3;i++){
-                          byte[] msg = ("set>server=" + myIp + ":8899;").getBytes();
-                          DatagramSocket udp = new DatagramSocket();
-                          udp.send(new DatagramPacket(msg,msg.length,InetAddress.getByName(loggerIp),58899));
-                          udp.close(); Thread.sleep(1000);
-                      }
-                      socket = server.accept(); server.close();
-                      show("CONNECTED " + socket.getInetAddress().getHostAddress());
-                      in = socket.getInputStream(); out = socket.getOutputStream();
-                      sendHeartbeat();
-                      socket.setSoTimeout(10000);
+              String query(String cmd) throws Exception {
+                  out.write(frame(2452,255,4,withCrc(cmd))); out.flush();
+                  socket.setSoTimeout(5000);
+                  while(true){
                       byte[] p = readFrame();
-                      show("Logger PN: " + new String(p).trim());
-                      probe("QPIGS", withCrc("QPIGS", true), 2452, 255);
-                      probe("QPIGS2", withCrc("QPIGS2", true), 2452, 255);
-                      probe("QMOD", withCrc("QMOD", true), 2452, 255);
-                      probe("QPIRI", withCrc("QPIRI", true), 2452, 255);
-                      show("DONE. Screenshot bhejo.");
-                  }catch(Exception e){ show("ERROR: " + e); }
+                      if(lastFc == 4) return new String(p);
+                  }
+              }
+              String clean(String r){
+                  String t = r.replaceAll("[^\\x20-\\x7E]"," ").trim();
+                  if(t.startsWith("(")) t = t.substring(1).trim();
+                  return t;
+              }
+              void connect() throws Exception {
+                  String myIp = phoneIp();
+                  show("Phone IP: " + myIp + "\nCalling logger...");
+                  ServerSocket server = new ServerSocket();
+                  server.setReuseAddress(true);
+                  server.bind(new InetSocketAddress(8899));
+                  server.setSoTimeout(60000);
+                  for(int i=0;i<3;i++){
+                      byte[] msg = ("set>server=" + myIp + ":8899;").getBytes();
+                      DatagramSocket udp = new DatagramSocket();
+                      udp.send(new DatagramPacket(msg,msg.length,InetAddress.getByName(loggerIp),58899));
+                      udp.close(); Thread.sleep(1000);
+                  }
+                  socket = server.accept(); server.close();
+                  in = socket.getInputStream(); out = socket.getOutputStream();
+                  sendHeartbeat();
+                  socket.setSoTimeout(10000);
+                  readFrame();
+              }
+              double num(String[] f, int i){
+                  try{ return Double.parseDouble(f[i]); }catch(Exception e){ return 0; }
+              }
+              void runLoop(){
+                  while(true){
+                      try{
+                          connect();
+                          long lastBeat = System.currentTimeMillis();
+                          while(true){
+                              if(System.currentTimeMillis() - lastBeat > 45000){
+                                  sendHeartbeat(); lastBeat = System.currentTimeMillis();
+                              }
+                              String gs = clean(query("QPIGS"));
+                              String mod = clean(query("QMOD"));
+                              String[] f = gs.split("\\s+");
+                              if(f.length >= 16){
+                                  double gridV=num(f,0), gridHz=num(f,1);
+                                  double outV=num(f,2), outHz=num(f,3);
+                                  double outVA=num(f,4), loadW=num(f,5), loadPct=num(f,6);
+                                  double battV=num(f,8), chargeA=num(f,9), battPct=num(f,10);
+                                  double temp=num(f,11), pvA=num(f,12), pvV=num(f,13);
+                                  double dischargeA=num(f,15);
+                                  double pvW = pvV * pvA;
+                                  double battChargeW = battV * chargeA;
+                                  double battDischargeW = battV * dischargeA;
+                                  double wapdaW = loadW - pvW + battChargeW - battDischargeW;
+                                  if(wapdaW < 0) wapdaW = 0;
+                                  if(gridV < 50) wapdaW = 0;
+                                  String mode = mod.startsWith("L") ? "Line (Wapda)" :
+                                                mod.startsWith("B") ? "Battery" :
+                                                mod.startsWith("S") ? "Standby" :
+                                                mod.startsWith("H") ? "Hybrid / PV" : mod;
+                                  StringBuilder raw = new StringBuilder();
+                                  for(int i=0;i<f.length;i++) raw.append(i).append("=").append(f[i]).append("  ");
+                                  show("NRE LOCAL  -  LIVE\n"
+                                      + "Updated: " + new java.text.SimpleDateFormat("HH:mm:ss").format(new Date()) + "\n"
+                                      + "Mode: " + mode + "\n"
+                                      + "--------------------------\n"
+                                      + "PV POWER: " + Math.round(pvW) + " W\n"
+                                      + "PV Voltage: " + pvV + " V\n"
+                                      + "PV Current: " + pvA + " A\n"
+                                      + "--------------------------\n"
+                                      + "WAPDA USE: " + Math.round(wapdaW) + " W (andaaza)\n"
+                                      + "Wapda Voltage: " + gridV + " V\n"
+                                      + "Wapda Frequency: " + gridHz + " Hz\n"
+                                      + "--------------------------\n"
+                                      + "LOAD: " + Math.round(loadW) + " W (" + Math.round(loadPct) + "%)\n"
+                                      + "Output: " + outV + " V, " + outHz + " Hz\n"
+                                      + "Output VA: " + Math.round(outVA) + " VA\n"
+                                      + "--------------------------\n"
+                                      + "Battery: " + battV + " V, " + Math.round(battPct) + "%\n"
+                                      + "Charging: " + chargeA + " A (" + Math.round(battChargeW) + " W)\n"
+                                      + "Discharging: " + dischargeA + " A (" + Math.round(battDischargeW) + " W)\n"
+                                      + "Inverter Temp: " + Math.round(temp) + " C\n"
+                                      + "--------------------------\n"
+                                      + "Raw fields:\n" + raw.toString());
+                              } else {
+                                  show("Raw: " + gs);
+                              }
+                              Thread.sleep(3000);
+                          }
+                      }catch(Exception e){
+                          show("Disconnected: " + e.getMessage() + "\nRetrying in 5 sec...");
+                          try{ Thread.sleep(5000); }catch(Exception ignored){}
+                      }
+                  }
+              }
+          }
+          EOF
+      - name: Build APK
+        run: |
+          export ANDROID_HOME=$ANDROID_SDK_ROOT
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-34" "build-tools;34.0.0" || true
+          gradle wrapper --gradle-version 8.7
+          ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NRELocal-APK
+          path: app/build/outputs/apk/debug/app-debug.apkname: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Create project files
+        run: |
+          mkdir -p app/src/main/java/com/example/nrelocal
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = "NRELocal"
+          include ':app'
+          EOF
+          cat > build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.5.2' apply false }
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' }
+          android {
+              namespace 'com.example.nrelocal'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.example.nrelocal'
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 4
+                  versionName '4.0'
+              }
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+              <application android:label="NRE Local" android:usesCleartextTraffic="true">
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/com/example/nrelocal/MainActivity.java <<'EOF'
+          package com.example.nrelocal;
+          import android.app.Activity;
+          import android.content.Context;
+          import android.graphics.Color;
+          import android.net.wifi.WifiManager;
+          import android.os.Bundle;
+          import android.widget.*;
+          import java.io.*;
+          import java.net.*;
+          import java.util.*;
+          public class MainActivity extends Activity {
+              TextView screen; int tid = 1;
+              String loggerIp = "192.168.100.35";
+              Socket socket; InputStream in; OutputStream out;
+              int lastFc;
+              protected void onCreate(Bundle b){
+                  super.onCreate(b);
+                  ScrollView s = new ScrollView(this);
+                  screen = new TextView(this);
+                  screen.setTextSize(19); screen.setPadding(45,45,45,45);
+                  screen.setTextColor(Color.BLACK);
+                  screen.setText("Connecting...");
+                  s.addView(screen); setContentView(s);
+                  new Thread(this::runLoop).start();
+              }
+              void show(String t){ runOnUiThread(() -> screen.setText(t)); }
+              String phoneIp(){
+                  WifiManager wm = (WifiManager)getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+                  int ip = wm.getConnectionInfo().getIpAddress();
+                  return (ip&0xff)+"."+((ip>>8)&0xff)+"."+((ip>>16)&0xff)+"."+((ip>>24)&0xff);
+              }
+              int crc(byte[] d){
+                  int c = 0;
+                  for(byte x : d){ c ^= (x & 0xff) << 8;
+                      for(int i=0;i<8;i++) c = ((c & 0x8000)!=0) ? ((c<<1)^0x1021)&0xffff : (c<<1)&0xffff; }
+                  return c;
+              }
+              byte[] withCrc(String content){
+                  byte[] c = content.getBytes(); int v = crc(c);
+                  int hi = (v>>8)&0xff, lo = v&0xff;
+                  if(hi==0x28||hi==0x0a||hi==0x0d) hi++;
+                  if(lo==0x28||lo==0x0a||lo==0x0d) lo++;
+                  byte[] r = new byte[c.length+3];
+                  System.arraycopy(c,0,r,0,c.length);
+                  r[c.length]=(byte)hi; r[c.length+1]=(byte)lo; r[c.length+2]='\r';
+                  return r;
+              }
+              byte[] frame(int devcode, int addr, int fc, byte[] payload){
+                  int total = 8 + payload.length;
+                  byte[] r = new byte[total];
+                  r[0]=(byte)(tid>>8); r[1]=(byte)tid; tid++;
+                  r[2]=(byte)(devcode>>8); r[3]=(byte)devcode;
+                  int wl = total - 6; r[4]=(byte)(wl>>8); r[5]=(byte)wl;
+                  r[6]=(byte)addr; r[7]=(byte)fc;
+                  System.arraycopy(payload,0,r,8,payload.length);
+                  return r;
+              }
+              void sendHeartbeat() throws Exception {
+                  Calendar cal = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
+                  byte[] p = new byte[8];
+                  p[0]=(byte)(cal.get(Calendar.YEAR)-2000); p[1]=(byte)(cal.get(Calendar.MONTH)+1);
+                  p[2]=(byte)cal.get(Calendar.DAY_OF_MONTH); p[3]=(byte)cal.get(Calendar.HOUR_OF_DAY);
+                  p[4]=(byte)cal.get(Calendar.MINUTE); p[5]=(byte)cal.get(Calendar.SECOND);
+                  p[6]=0; p[7]=60;
+                  out.write(frame(0,1,1,p)); out.flush();
+              }
+              byte[] readExact(int n) throws Exception {
+                  byte[] r = new byte[n]; int got = 0;
+                  while(got < n){ int k = in.read(r,got,n-got); if(k<0) throw new EOFException("closed"); got += k; }
+                  return r;
+              }
+              byte[] readFrame() throws Exception {
+                  byte[] h = readExact(8);
+                  int wl = ((h[4]&0xff)<<8)|(h[5]&0xff);
+                  lastFc = h[7]&0xff;
+                  int plen = wl + 6 - 8;
+                  return plen > 0 ? readExact(plen) : new byte[0];
+              }
+              String query(String cmd) throws Exception {
+                  out.write(frame(2452,255,4,withCrc(cmd))); out.flush();
+                  socket.setSoTimeout(5000);
+                  while(true){
+                      byte[] p = readFrame();
+                      if(lastFc == 4) return new String(p);
+                  }
+              }
+              String clean(String r){
+                  String t = r.replaceAll("[^\\x20-\\x7E]"," ").trim();
+                  if(t.startsWith("(")) t = t.substring(1).trim();
+                  return t;
+              }
+              void connect() throws Exception {
+                  String myIp = phoneIp();
+                  show("Phone IP: " + myIp + "\nCalling logger...");
+                  ServerSocket server = new ServerSocket();
+                  server.setReuseAddress(true);
+                  server.bind(new InetSocketAddress(8899));
+                  server.setSoTimeout(60000);
+                  for(int i=0;i<3;i++){
+                      byte[] msg = ("set>server=" + myIp + ":8899;").getBytes();
+                      DatagramSocket udp = new DatagramSocket();
+                      udp.send(new DatagramPacket(msg,msg.length,InetAddress.getByName(loggerIp),58899));
+                      udp.close(); Thread.sleep(1000);
+                  }
+                  socket = server.accept(); server.close();
+                  in = socket.getInputStream(); out = socket.getOutputStream();
+                  sendHeartbeat();
+                  socket.setSoTimeout(10000);
+                  readFrame();
+              }
+              double num(String[] f, int i){
+                  try{ return Double.parseDouble(f[i]); }catch(Exception e){ return 0; }
+              }
+              void runLoop(){
+                  while(true){
+                      try{
+                          connect();
+                          long lastBeat = System.currentTimeMillis();
+                          while(true){
+                              if(System.currentTimeMillis() - lastBeat > 45000){
+                                  sendHeartbeat(); lastBeat = System.currentTimeMillis();
+                              }
+                              String gs = clean(query("QPIGS"));
+                              String mod = clean(query("QMOD"));
+                              String[] f = gs.split("\\s+");
+                              if(f.length >= 16){
+                                  double gridV=num(f,0), gridHz=num(f,1);
+                                  double outV=num(f,2), outHz=num(f,3);
+                                  double outVA=num(f,4), loadW=num(f,5), loadPct=num(f,6);
+                                  double battV=num(f,8), chargeA=num(f,9), battPct=num(f,10);
+                                  double temp=num(f,11), pvA=num(f,12), pvV=num(f,13);
+                                  double dischargeA=num(f,15);
+                                  double pvW = pvV * pvA;
+                                  double battChargeW = battV * chargeA;
+                                  double battDischargeW = battV * dischargeA;
+                                  double wapdaW = loadW - pvW + battChargeW - battDischargeW;
+                                  if(wapdaW < 0) wapdaW = 0;
+                                  if(gridV < 50) wapdaW = 0;
+                                  String mode = mod.startsWith("L") ? "Line (Wapda)" :
+                                                mod.startsWith("B") ? "Battery" :
+                                                mod.startsWith("S") ? "Standby" :
+                                                mod.startsWith("H") ? "Hybrid / PV" : mod;
+                                  StringBuilder raw = new StringBuilder();
+                                  for(int i=0;i<f.length;i++) raw.append(i).append("=").append(f[i]).append("  ");
+                                  show("NRE LOCAL  -  LIVE\n"
+                                      + "Updated: " + new java.text.SimpleDateFormat("HH:mm:ss").format(new Date()) + "\n"
+                                      + "Mode: " + mode + "\n"
+                                      + "--------------------------\n"
+                                      + "PV POWER: " + Math.round(pvW) + " W\n"
+                                      + "PV Voltage: " + pvV + " V\n"
+                                      + "PV Current: " + pvA + " A\n"
+                                      + "--------------------------\n"
+                                      + "WAPDA USE: " + Math.round(wapdaW) + " W (andaaza)\n"
+                                      + "Wapda Voltage: " + gridV + " V\n"
+                                      + "Wapda Frequency: " + gridHz + " Hz\n"
+                                      + "--------------------------\n"
+                                      + "LOAD: " + Math.round(loadW) + " W (" + Math.round(loadPct) + "%)\n"
+                                      + "Output: " + outV + " V, " + outHz + " Hz\n"
+                                      + "Output VA: " + Math.round(outVA) + " VA\n"
+                                      + "--------------------------\n"
+                                      + "Battery: " + battV + " V, " + Math.round(battPct) + "%\n"
+                                      + "Charging: " + chargeA + " A (" + Math.round(battChargeW) + " W)\n"
+                                      + "Discharging: " + dischargeA + " A (" + Math.round(battDischargeW) + " W)\n"
+                                      + "Inverter Temp: " + Math.round(temp) + " C\n"
+                                      + "--------------------------\n"
+                                      + "Raw fields:\n" + raw.toString());
+                              } else {
+                                  show("Raw: " + gs);
+                              }
+                              Thread.sleep(3000);
+                          }
+                      }catch(Exception e){
+                          show("Disconnected: " + e.getMessage() + "\nRetrying in 5 sec...");
+                          try{ Thread.sleep(5000); }catch(Exception ignored){}
+                      }
+                  }
               }
           }
           EOF
