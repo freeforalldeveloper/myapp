@@ -167,13 +167,10 @@ jobs:
                       socket.setSoTimeout(10000);
                       byte[] p = readFrame();
                       show("Logger PN: " + new String(p).trim());
-                      probe("P17 PI", withCrc("^P005PI", true), 2452, 1);
-                      probe("P17 PI", withCrc("^P005PI", true), 2452, 255);
-                      probe("PI18 PI", withCrc("^P005PI", false), 2452, 1);
-                      probe("PI18 PI", withCrc("^P005PI", false), 258, 1);
-                      probe("PI30 QPI", withCrc("QPI", true), 2452, 1);
-                      probe("PI30 QPI", withCrc("QPI", true), 2452, 255);
-                      probe("PI30 QPI", withCrc("QPI", true), 2452, 5);
+                      probe("QPIGS", withCrc("QPIGS", true), 2452, 255);
+                      probe("QPIGS2", withCrc("QPIGS2", true), 2452, 255);
+                      probe("QMOD", withCrc("QMOD", true), 2452, 255);
+                      probe("QPIRI", withCrc("QPIRI", true), 2452, 255);
                       show("DONE. Screenshot bhejo.");
                   }catch(Exception e){ show("ERROR: " + e); }
               }
