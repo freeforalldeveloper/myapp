@@ -1,1 +1,125 @@
-
+name: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Create project files
+        run: |
+          mkdir -p app/src/main/java/com/example/nrelocal
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = "NRELocal"
+          include ':app'
+          EOF
+          cat > build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.5.2' apply false }
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' }
+          android {
+              namespace 'com.example.nrelocal'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.example.nrelocal'
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+              <application android:label="NRE Local" android:usesCleartextTraffic="true">
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/com/example/nrelocal/MainActivity.java <<'EOF'
+          package com.example.nrelocal;
+          import android.app.Activity;
+          import android.content.Context;
+          import android.net.wifi.WifiManager;
+          import android.os.Bundle;
+          import android.widget.*;
+          import java.io.InputStream;
+          import java.net.*;
+          public class MainActivity extends Activity {
+              TextView log;
+              String loggerIp = "192.168.100.35";
+              protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  LinearLayout l = new LinearLayout(this);
+                  l.setOrientation(LinearLayout.VERTICAL);
+                  l.setPadding(40,40,40,40);
+                  Button btn = new Button(this);
+                  btn.setText("CONNECT LOGGER");
+                  log = new TextView(this);
+                  log.setTextSize(14);
+                  ScrollView s = new ScrollView(this);
+                  s.addView(log);
+                  l.addView(btn); l.addView(s);
+                  setContentView(l);
+                  btn.setOnClickListener(v -> new Thread(this::start).start());
+              }
+              void show(String t){ runOnUiThread(() -> log.append(t + "\n")); }
+              String phoneIp(){
+                  WifiManager wm = (WifiManager)getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+                  int ip = wm.getConnectionInfo().getIpAddress();
+                  return (ip&0xff)+"."+((ip>>8)&0xff)+"."+((ip>>16)&0xff)+"."+((ip>>24)&0xff);
+              }
+              void start(){
+                  try{
+                      String myIp = phoneIp();
+                      show("Phone IP: " + myIp);
+                      ServerSocket server = new ServerSocket(8899);
+                      server.setSoTimeout(30000);
+                      show("Listening TCP 8899...");
+                      byte[] msg = ("set>server=" + myIp + ":8899;\r\n").getBytes();
+                      DatagramSocket udp = new DatagramSocket();
+                      udp.send(new DatagramPacket(msg, msg.length, InetAddress.getByName(loggerIp), 58899));
+                      udp.close();
+                      show("UDP sent to " + loggerIp + ":58899");
+                      Socket socket = server.accept();
+                      show("CONNECTED from " + socket.getInetAddress().getHostAddress());
+                      InputStream in = socket.getInputStream();
+                      byte[] buf = new byte[2048];
+                      int n;
+                      while((n = in.read(buf)) > 0){
+                          StringBuilder hex = new StringBuilder();
+                          for(int i=0;i<n;i++) hex.append(String.format("%02X ", buf[i]));
+                          show("RX " + n + " bytes");
+                          show("HEX: " + hex);
+                          show("TXT: " + new String(buf,0,n).replaceAll("[^\\x20-\\x7E]","."));
+                      }
+                      show("Disconnected");
+                  }catch(Exception e){ show("ERROR: " + e.getMessage()); }
+              }
+          }
+          EOF
+      - name: Build APK
+        run: |
+          export ANDROID_HOME=$ANDROID_SDK_ROOT
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-34" "build-tools;34.0.0" || true
+          gradle wrapper --gradle-version 8.7
+          ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NRELocal-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
