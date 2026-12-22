@@ -30,8 +30,8 @@ jobs:
                   applicationId 'com.example.nrelocal'
                   minSdk 26
                   targetSdk 34
-                  versionCode 4
-                  versionName '4.0'
+                  versionCode 5
+                  versionName '5.0'
               }
           }
           EOF
@@ -56,28 +56,84 @@ jobs:
           import android.app.Activity;
           import android.content.Context;
           import android.graphics.Color;
+          import android.graphics.Typeface;
+          import android.graphics.drawable.GradientDrawable;
           import android.net.wifi.WifiManager;
           import android.os.Bundle;
+          import android.view.Gravity;
           import android.widget.*;
           import java.io.*;
           import java.net.*;
           import java.util.*;
           public class MainActivity extends Activity {
-              TextView screen; int tid = 1;
+              TextView status;
+              TextView[] big = new TextView[6];
+              TextView[] small = new TextView[6];
+              int tid = 1;
               String loggerIp = "192.168.100.35";
               Socket socket; InputStream in; OutputStream out;
               int lastFc;
               protected void onCreate(Bundle b){
                   super.onCreate(b);
                   ScrollView s = new ScrollView(this);
-                  screen = new TextView(this);
-                  screen.setTextSize(19); screen.setPadding(45,45,45,45);
-                  screen.setTextColor(Color.BLACK);
-                  screen.setText("Connecting...");
-                  s.addView(screen); setContentView(s);
+                  s.setBackgroundColor(Color.parseColor("#0B1220"));
+                  LinearLayout root = new LinearLayout(this);
+                  root.setOrientation(LinearLayout.VERTICAL);
+                  root.setPadding(36,36,36,36);
+                  s.addView(root);
+                  TextView title = new TextView(this);
+                  title.setText("NRE LOCAL");
+                  title.setTextSize(30); title.setTypeface(null, Typeface.BOLD);
+                  title.setTextColor(Color.WHITE);
+                  root.addView(title);
+                  status = new TextView(this);
+                  status.setText("Connecting...");
+                  status.setTextSize(15);
+                  status.setTextColor(Color.parseColor("#94A3B8"));
+                  status.setPadding(0,4,0,24);
+                  root.addView(status);
+                  String[] names = {"☀  PV / SOLAR", "⚡  WAPDA USE", "🏠  HOME LOAD",
+                                    "🔋  BATTERY", "🔌  OUTPUT", "🌡  INVERTER"};
+                  String[] colors = {"#F59E0B", "#38BDF8", "#34D399",
+                                     "#A78BFA", "#F472B6", "#FB7185"};
+                  for(int i=0;i<6;i++) root.addView(card(i, names[i], colors[i]));
+                  setContentView(s);
                   new Thread(this::runLoop).start();
               }
-              void show(String t){ runOnUiThread(() -> screen.setText(t)); }
+              LinearLayout card(int i, String name, String color){
+                  LinearLayout c = new LinearLayout(this);
+                  c.setOrientation(LinearLayout.VERTICAL);
+                  c.setPadding(40,30,40,30);
+                  GradientDrawable bg = new GradientDrawable();
+                  bg.setColor(Color.parseColor("#16213A"));
+                  bg.setCornerRadius(36);
+                  bg.setStroke(3, Color.parseColor(color));
+                  c.setBackground(bg);
+                  LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                      LinearLayout.LayoutParams.MATCH_PARENT,
+                      LinearLayout.LayoutParams.WRAP_CONTENT);
+                  lp.setMargins(0,0,0,28);
+                  c.setLayoutParams(lp);
+                  TextView t = new TextView(this);
+                  t.setText(name); t.setTextSize(15);
+                  t.setTypeface(null, Typeface.BOLD);
+                  t.setTextColor(Color.parseColor(color));
+                  c.addView(t);
+                  big[i] = new TextView(this);
+                  big[i].setText("-- W"); big[i].setTextSize(42);
+                  big[i].setTypeface(null, Typeface.BOLD);
+                  big[i].setTextColor(Color.WHITE);
+                  c.addView(big[i]);
+                  small[i] = new TextView(this);
+                  small[i].setText(""); small[i].setTextSize(16);
+                  small[i].setTextColor(Color.parseColor("#CBD5E1"));
+                  c.addView(small[i]);
+                  return c;
+              }
+              void setCard(int i, String b, String sm){
+                  runOnUiThread(() -> { big[i].setText(b); small[i].setText(sm); });
+              }
+              void setStatus(String t){ runOnUiThread(() -> status.setText(t)); }
               String phoneIp(){
                   WifiManager wm = (WifiManager)getApplicationContext().getSystemService(Context.WIFI_SERVICE);
                   int ip = wm.getConnectionInfo().getIpAddress();
@@ -145,7 +201,7 @@ jobs:
               }
               void connect() throws Exception {
                   String myIp = phoneIp();
-                  show("Phone IP: " + myIp + "\nCalling logger...");
+                  setStatus("Phone " + myIp + "  •  Calling logger...");
                   ServerSocket server = new ServerSocket();
                   server.setReuseAddress(true);
                   server.bind(new InetSocketAddress(8899));
@@ -185,46 +241,31 @@ jobs:
                                   double temp=num(f,11), pvA=num(f,12), pvV=num(f,13);
                                   double dischargeA=num(f,15);
                                   double pvW = pvV * pvA;
-                                  double battChargeW = battV * chargeA;
-                                  double battDischargeW = battV * dischargeA;
-                                  double wapdaW = loadW - pvW + battChargeW - battDischargeW;
-                                  if(wapdaW < 0) wapdaW = 0;
-                                  if(gridV < 50) wapdaW = 0;
+                                  double wapdaW = loadW - pvW + battV*chargeA - battV*dischargeA;
+                                  if(wapdaW < 0 || gridV < 50) wapdaW = 0;
                                   String mode = mod.startsWith("L") ? "Line (Wapda)" :
                                                 mod.startsWith("B") ? "Battery" :
                                                 mod.startsWith("S") ? "Standby" :
                                                 mod.startsWith("H") ? "Hybrid / PV" : mod;
-                                  StringBuilder raw = new StringBuilder();
-                                  for(int i=0;i<f.length;i++) raw.append(i).append("=").append(f[i]).append("  ");
-                                  show("NRE LOCAL  -  LIVE\n"
-                                      + "Updated: " + new java.text.SimpleDateFormat("HH:mm:ss").format(new Date()) + "\n"
-                                      + "Mode: " + mode + "\n"
-                                      + "--------------------------\n"
-                                      + "PV POWER: " + Math.round(pvW) + " W\n"
-                                      + "PV Voltage: " + pvV + " V\n"
-                                      + "PV Current: " + pvA + " A\n"
-                                      + "--------------------------\n"
-                                      + "WAPDA USE: " + Math.round(wapdaW) + " W (andaaza)\n"
-                                      + "Wapda Voltage: " + gridV + " V\n"
-                                      + "Wapda Frequency: " + gridHz + " Hz\n"
-                                      + "--------------------------\n"
-                                      + "LOAD: " + Math.round(loadW) + " W (" + Math.round(loadPct) + "%)\n"
-                                      + "Output: " + outV + " V, " + outHz + " Hz\n"
-                                      + "Output VA: " + Math.round(outVA) + " VA\n"
-                                      + "--------------------------\n"
-                                      + "Battery: " + battV + " V, " + Math.round(battPct) + "%\n"
-                                      + "Charging: " + chargeA + " A (" + Math.round(battChargeW) + " W)\n"
-                                      + "Discharging: " + dischargeA + " A (" + Math.round(battDischargeW) + " W)\n"
-                                      + "Inverter Temp: " + Math.round(temp) + " C\n"
-                                      + "--------------------------\n"
-                                      + "Raw fields:\n" + raw.toString());
-                              } else {
-                                  show("Raw: " + gs);
+                                  setStatus("● LIVE  •  " + mode + "  •  " +
+                                      new java.text.SimpleDateFormat("HH:mm:ss").format(new Date()));
+                                  setCard(0, Math.round(pvW) + " W",
+                                      pvV + " V   •   " + pvA + " A");
+                                  setCard(1, Math.round(wapdaW) + " W",
+                                      gridV + " V   •   " + gridHz + " Hz");
+                                  setCard(2, Math.round(loadW) + " W",
+                                      Math.round(loadPct) + "% of inverter   •   " + Math.round(outVA) + " VA");
+                                  setCard(3, battV + " V",
+                                      Math.round(battPct) + "%   •   Charge " + chargeA + " A   •   Discharge " + dischargeA + " A");
+                                  setCard(4, outV + " V",
+                                      outHz + " Hz   •   " + Math.round(outVA) + " VA");
+                                  setCard(5, Math.round(temp) + " °C",
+                                      "Mode: " + mode);
                               }
                               Thread.sleep(3000);
                           }
                       }catch(Exception e){
-                          show("Disconnected: " + e.getMessage() + "\nRetrying in 5 sec...");
+                          setStatus("Disconnected, retrying...");
                           try{ Thread.sleep(5000); }catch(Exception ignored){}
                       }
                   }
