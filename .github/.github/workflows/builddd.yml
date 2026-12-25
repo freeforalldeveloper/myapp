@@ -716,4 +716,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: SolarMonitor-v10-25Dec2026
-          path: SolarMonitor-v10-25Dec2026.apk
+          path: SolarMonitor-v10-25Dec2000026.apk
