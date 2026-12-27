@@ -30,8 +30,8 @@ jobs:
                   applicationId 'com.example.nrelocal'
                   minSdk 26
                   targetSdk 34
-                  versionCode 12
-                  versionName '10.0'
+                  versionCode 10
+                  versionName '8.1'
               }
           }
           EOF
@@ -64,7 +64,6 @@ jobs:
           import android.net.wifi.WifiManager;
           import android.os.Bundle;
           import android.os.Vibrator;
-          import android.view.Gravity;
           import android.view.View;
           import android.widget.*;
           import java.io.*;
@@ -75,19 +74,13 @@ jobs:
               LinearLayout bannerBox, notifList;
               ScrollView dashScroll, notifScroll;
               Button tabDash, tabNotif;
-              TextView lcdLoad, lcdPv, lcdWapda, lcdLoadA;
-              View sideBar;
-              TextView[] big = new TextView[12];
-              TextView[] small = new TextView[12];
+              TextView[] big = new TextView[6];
+              TextView[] small = new TextView[6];
               ProgressBar[] bars = new ProgressBar[3];
               Button btnAlarm, btnSnooze, btnKeep;
               boolean alarmOn = true, keepNotify = false;
               long snoozeUntil = 0, lastAlarmAt = 0;
               int lastLevel = 0;
-              double pvKwh = 0, loadKwh = 0, wapdaKwh = 0;
-              long lastEnergyAt = 0;
-              double unitRate = 60;
-              String lastWarnings = "";
               ArrayList<String> notifs = new ArrayList<>();
               boolean prevWapdaOk = true, firstReading = true;
               boolean pvWasHigh = false, pvLowNotified = false;
@@ -101,7 +94,7 @@ jobs:
                   super.onCreate(b);
                   LinearLayout main = new LinearLayout(this);
                   main.setOrientation(LinearLayout.VERTICAL);
-                  main.setBackgroundColor(Color.parseColor("#EEF1F3"));
+                  main.setBackgroundColor(Color.parseColor("#0B1220"));
                   LinearLayout tabs = new LinearLayout(this);
                   tabs.setOrientation(LinearLayout.HORIZONTAL);
                   tabs.setPadding(24,24,24,0);
@@ -117,58 +110,16 @@ jobs:
                   root.setPadding(30,20,30,30);
                   dashScroll.addView(root);
                   TextView title = new TextView(this);
-                  title.setText("SOLAR MONITOR");
-                  title.setTextSize(24); title.setTypeface(null, Typeface.BOLD);
-                  title.setTextColor(Color.parseColor("#1F2937"));
-                  title.setGravity(Gravity.CENTER);
+                  title.setText("☀ SOLAR MONITOR");
+                  title.setTextSize(28); title.setTypeface(null, Typeface.BOLD);
+                  title.setTextColor(Color.WHITE);
                   root.addView(title);
                   status = new TextView(this);
                   status.setText("Connecting...");
-                  status.setTextSize(14);
-                  status.setTextColor(Color.parseColor("#6B7280"));
-                  status.setGravity(Gravity.CENTER);
+                  status.setTextSize(15);
+                  status.setTextColor(Color.parseColor("#94A3B8"));
                   status.setPadding(0,4,0,18);
                   root.addView(status);
-                  LinearLayout lcd = new LinearLayout(this);
-                  lcd.setOrientation(LinearLayout.HORIZONTAL);
-                  lcd.setPadding(36,30,36,30);
-                  GradientDrawable lcdBg = new GradientDrawable();
-                  lcdBg.setColor(Color.parseColor("#D9DEDF"));
-                  lcdBg.setCornerRadius(40);
-                  lcdBg.setStroke(4, Color.parseColor("#9CA3AF"));
-                  lcd.setBackground(lcdBg);
-                  LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
-                      LinearLayout.LayoutParams.MATCH_PARENT,
-                      LinearLayout.LayoutParams.WRAP_CONTENT);
-                  llp.setMargins(0,0,0,24);
-                  lcd.setLayoutParams(llp);
-                  sideBar = new View(this);
-                  sideBar.setBackgroundColor(Color.parseColor("#22C55E"));
-                  LinearLayout.LayoutParams sbp = new LinearLayout.LayoutParams(26,
-                      LinearLayout.LayoutParams.MATCH_PARENT);
-                  sbp.setMargins(0,0,30,0);
-                  sideBar.setLayoutParams(sbp);
-                  lcd.addView(sideBar);
-                  LinearLayout lcdCol = new LinearLayout(this);
-                  lcdCol.setOrientation(LinearLayout.VERTICAL);
-                  lcdCol.setLayoutParams(new LinearLayout.LayoutParams(0,
-                      LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-                  lcdCol.addView(lcdLabel("LOAD  🏠"));
-                  lcdLoad = lcdValue(56);
-                  lcdCol.addView(lcdLoad);
-                  lcdLoadA = new TextView(this);
-                  lcdLoadA.setText("-- A");
-                  lcdLoadA.setTextSize(22); lcdLoadA.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-                  lcdLoadA.setTextColor(Color.parseColor("#374151"));
-                  lcdCol.addView(lcdLoadA);
-                  lcdCol.addView(lcdLabel("PV  ☀"));
-                  lcdPv = lcdValue(44);
-                  lcdCol.addView(lcdPv);
-                  lcdCol.addView(lcdLabel("WAPDA  ⚡"));
-                  lcdWapda = lcdValue(44);
-                  lcdCol.addView(lcdWapda);
-                  lcd.addView(lcdCol);
-                  root.addView(lcd);
                   bannerBox = new LinearLayout(this);
                   bannerBox.setOrientation(LinearLayout.VERTICAL);
                   bannerBox.setPadding(36,26,36,26);
@@ -182,15 +133,13 @@ jobs:
                   banner.setTextSize(19); banner.setTypeface(null, Typeface.BOLD);
                   banner.setTextColor(Color.WHITE);
                   bannerBox.addView(banner);
-                  setBannerColor("#6B7280");
+                  setBannerColor("#334155");
                   root.addView(bannerBox);
-                  String[] names = {"☀ PV", "⚡ WAPDA", "🏠 LOAD W", "🔌 LOAD A",
-                                    "🔋 BATTERY", "🔌 OUTPUT", "🌡 TEMP", "⚙ MODE",
-                                    "☀ AAJ PV", "💰 BACHAT", "⚡ AAJ WAPDA", "🔋 BACKUP"};
-                  String[] colors = {"#D97706", "#0284C7", "#059669", "#DB2777",
-                                     "#7C3AED", "#DB2777", "#E11D48", "#475569",
-                                     "#D97706", "#15803D", "#0284C7", "#7C3AED"};
-                  for(int r=0;r<6;r++){
+                  String[] names = {"☀ PV", "⚡ WAPDA", "🏠 LOAD",
+                                    "🔋 BATTERY", "🔌 OUTPUT", "🌡 TEMP"};
+                  String[] colors = {"#F59E0B", "#38BDF8", "#34D399",
+                                     "#A78BFA", "#F472B6", "#FB7185"};
+                  for(int r=0;r<3;r++){
                       LinearLayout row = new LinearLayout(this);
                       row.setOrientation(LinearLayout.HORIZONTAL);
                       row.addView(card(r*2, names[r*2], colors[r*2]));
@@ -226,7 +175,7 @@ jobs:
                   notifScroll.addView(nroot);
                   TextView legend = new TextView(this);
                   legend.setText("🔴 Critical   🟠 PV low   🟡 Warning\n🟢 Theek ho gaya   🟣 Battery   🔵 Voltage");
-                  legend.setTextColor(Color.parseColor("#374151"));
+                  legend.setTextColor(Color.parseColor("#CBD5E1"));
                   legend.setTextSize(15);
                   legend.setPadding(6,0,6,20);
                   nroot.addView(legend);
@@ -243,24 +192,10 @@ jobs:
                   addNotif("ℹ App start ho gayi");
                   new Thread(this::runLoop).start();
               }
-              TextView lcdLabel(String t){
-                  TextView v = new TextView(this);
-                  v.setText(t); v.setTextSize(15);
-                  v.setTypeface(null, Typeface.BOLD);
-                  v.setTextColor(Color.parseColor("#4B5563"));
-                  v.setPadding(0,14,0,0);
-                  return v;
-              }
-              TextView lcdValue(int size){
-                  TextView v = new TextView(this);
-                  v.setText("-- W"); v.setTextSize(size);
-                  v.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-                  v.setTextColor(Color.parseColor("#111827"));
-                  return v;
-              }
               Button tabButton(String t){
                   Button btn = new Button(this);
                   btn.setText(t); btn.setTextSize(16);
+                  btn.setTextColor(Color.WHITE);
                   LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, 120, 1);
                   lp.setMargins(6,0,6,0);
                   btn.setLayoutParams(lp);
@@ -274,10 +209,9 @@ jobs:
               }
               void setTabColor(Button btn, boolean active){
                   GradientDrawable bg = new GradientDrawable();
-                  bg.setColor(Color.parseColor(active ? "#0F766E" : "#D1D5DB"));
+                  bg.setColor(Color.parseColor(active ? "#2563EB" : "#1E293B"));
                   bg.setCornerRadius(24);
                   btn.setBackground(bg);
-                  btn.setTextColor(active ? Color.WHITE : Color.parseColor("#1F2937"));
               }
               void addNotif(String msg){
                   String time = new java.text.SimpleDateFormat("dd MMM  hh:mm:ss a").format(new Date());
@@ -286,21 +220,21 @@ jobs:
               }
               String[] notifColors(String msg){
                   if(msg.contains("Wapda fail") || msg.contains("OVERLOAD") ||
-                     msg.contains("CRITICAL") || msg.contains("2kW") || msg.contains("Inverter warning"))
-                      return new String[]{"#FEE2E2", "#EF4444"};
+                     msg.contains("CRITICAL") || msg.contains("2kW"))
+                      return new String[]{"#450A0A", "#EF4444"};
                   if(msg.contains("PV 500W"))
-                      return new String[]{"#FFEDD5", "#F97316"};
+                      return new String[]{"#431407", "#F97316"};
                   if(msg.contains("1kW") || msg.contains("Temperature zyada"))
-                      return new String[]{"#FEF9C3", "#EAB308"};
+                      return new String[]{"#422006", "#EAB308"};
                   if(msg.contains("wapis") || msg.contains("connect ho gaya"))
-                      return new String[]{"#DCFCE7", "#22C55E"};
+                      return new String[]{"#052E16", "#22C55E"};
                   if(msg.contains("Battery low"))
-                      return new String[]{"#EDE9FE", "#8B5CF6"};
+                      return new String[]{"#2E1065", "#A78BFA"};
                   if(msg.contains("voltage kharab"))
-                      return new String[]{"#DBEAFE", "#3B82F6"};
+                      return new String[]{"#172554", "#3B82F6"};
                   if(msg.contains("connection toot"))
-                      return new String[]{"#FAE8FF", "#D946EF"};
-                  return new String[]{"#FFFFFF", "#9CA3AF"};
+                      return new String[]{"#3B0764", "#D946EF"};
+                  return new String[]{"#16213A", "#64748B"};
               }
               void renderNotifs(){
                   tabNotif.setText("🔔 Notifications (" + notifs.size() + ")");
@@ -308,7 +242,7 @@ jobs:
                   if(notifs.isEmpty()){
                       TextView t = new TextView(this);
                       t.setText("Koi notification nahi hai");
-                      t.setTextColor(Color.parseColor("#6B7280"));
+                      t.setTextColor(Color.parseColor("#94A3B8"));
                       t.setTextSize(16); t.setPadding(10,30,10,10);
                       notifList.addView(t);
                       return;
@@ -322,7 +256,7 @@ jobs:
                       GradientDrawable bg = new GradientDrawable();
                       bg.setColor(Color.parseColor(col[0]));
                       bg.setCornerRadius(28);
-                      bg.setStroke(5, Color.parseColor(col[1]));
+                      bg.setStroke(6, Color.parseColor(col[1]));
                       row.setBackground(bg);
                       LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                           LinearLayout.LayoutParams.MATCH_PARENT,
@@ -338,14 +272,14 @@ jobs:
                       row.addView(stripe);
                       TextView t = new TextView(this);
                       t.setText(notifs.get(i));
-                      t.setTextColor(Color.parseColor("#111827")); t.setTextSize(16);
+                      t.setTextColor(Color.WHITE); t.setTextSize(16);
                       t.setLayoutParams(new LinearLayout.LayoutParams(0,
                           LinearLayout.LayoutParams.WRAP_CONTENT, 1));
                       row.addView(t);
                       Button x = new Button(this);
                       x.setText("✕"); x.setTextColor(Color.WHITE);
                       GradientDrawable xbg = new GradientDrawable();
-                      xbg.setColor(Color.parseColor("#DC2626"));
+                      xbg.setColor(Color.parseColor("#991B1B"));
                       xbg.setCornerRadius(20);
                       x.setBackground(xbg);
                       x.setLayoutParams(new LinearLayout.LayoutParams(110,110));
@@ -357,11 +291,10 @@ jobs:
               Button makeButton(String t){
                   Button btn = new Button(this);
                   btn.setText(t); btn.setTextSize(16);
-                  btn.setTextColor(Color.parseColor("#1F2937"));
+                  btn.setTextColor(Color.WHITE);
                   GradientDrawable bg = new GradientDrawable();
-                  bg.setColor(Color.WHITE);
+                  bg.setColor(Color.parseColor("#1E293B"));
                   bg.setCornerRadius(28);
-                  bg.setStroke(3, Color.parseColor("#D1D5DB"));
                   btn.setBackground(bg);
                   LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                       LinearLayout.LayoutParams.MATCH_PARENT, 125);
@@ -380,7 +313,7 @@ jobs:
                   c.setOrientation(LinearLayout.VERTICAL);
                   c.setPadding(30,24,30,24);
                   GradientDrawable bg = new GradientDrawable();
-                  bg.setColor(Color.parseColor("#E5E9EA"));
+                  bg.setColor(Color.parseColor("#16213A"));
                   bg.setCornerRadius(32);
                   bg.setStroke(3, Color.parseColor(color));
                   c.setBackground(bg);
@@ -394,13 +327,13 @@ jobs:
                   t.setTextColor(Color.parseColor(color));
                   c.addView(t);
                   big[i] = new TextView(this);
-                  big[i].setText("--"); big[i].setTextSize(27);
-                  big[i].setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-                  big[i].setTextColor(Color.parseColor("#111827"));
+                  big[i].setText("--"); big[i].setTextSize(30);
+                  big[i].setTypeface(null, Typeface.BOLD);
+                  big[i].setTextColor(Color.WHITE);
                   c.addView(big[i]);
                   small[i] = new TextView(this);
                   small[i].setText(""); small[i].setTextSize(14);
-                  small[i].setTextColor(Color.parseColor("#4B5563"));
+                  small[i].setTextColor(Color.parseColor("#CBD5E1"));
                   c.addView(small[i]);
                   if(i < 3){
                       bars[i] = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
@@ -495,27 +428,6 @@ jobs:
                   } else outBad = false;
                   firstReading = false;
               }
-              void checkWarnings(String w){
-                  String bits = w.replaceAll("[^01]","");
-                  if(bits.length() < 20 || bits.equals(lastWarnings)) return;
-                  String[] names = {"Inverter fault","Bus voltage zyada","Bus voltage kam",
-                      "Bus soft fail","Line fail","Output short","Inverter volt kam",
-                      "Inverter volt zyada","Temperature zyada","Fan band hai",
-                      "Battery volt zyada","Battery low alarm","Battery khatam, band hone wala",
-                      "Overload","EEPROM fault","Inverter over current","Inverter soft fail",
-                      "Self test fail","DC output zyada","Battery disconnect hai",
-                      "Current sensor fail","Battery short","Power limit","PV volt zyada hai",
-                      "MPPT overload fault","MPPT overload warning","Battery charge ke liye bohat low"};
-                  for(int i=0;i<Math.min(bits.length(), names.length);i++){
-                      boolean now = bits.charAt(i) == '1';
-                      boolean was = i < lastWarnings.length() && lastWarnings.charAt(i) == '1';
-                      if(now && !was && i != 4 && i != 11){
-                          addNotif("⚠ Inverter warning: " + names[i]);
-                          beep(2);
-                      }
-                  }
-                  lastWarnings = bits;
-              }
               String phoneIp(){
                   WifiManager wm = (WifiManager)getApplicationContext().getSystemService(Context.WIFI_SERVICE);
                   int ip = wm.getConnectionInfo().getIpAddress();
@@ -609,17 +521,12 @@ jobs:
                       try{
                           connect();
                           long lastBeat = System.currentTimeMillis();
-                          int loopCount = 0;
                           while(true){
                               if(System.currentTimeMillis() - lastBeat > 45000){
                                   sendHeartbeat(); lastBeat = System.currentTimeMillis();
                               }
                               String gs = clean(query("QPIGS"));
                               String mod = clean(query("QMOD"));
-                              if(loopCount % 10 == 0){
-                                  try{ checkWarnings(clean(query("QPIWS"))); }catch(Exception ignored){}
-                              }
-                              loopCount++;
                               String[] f = gs.split("\\s+");
                               if(f.length >= 16){
                                   double gridV=num(f,0), gridHz=num(f,1);
@@ -629,45 +536,24 @@ jobs:
                                   double temp=num(f,11), pvA=num(f,12), pvV=num(f,13);
                                   double dischargeA=num(f,15);
                                   double pvW = pvV * pvA;
-                                  double loadA = outV > 0 ? outVA / outV : 0;
                                   double wapdaW = loadW - pvW + battV*chargeA - battV*dischargeA;
                                   if(wapdaW < 0 || gridV < 50) wapdaW = 0;
-                                  long nowMs = System.currentTimeMillis();
-                                  if(lastEnergyAt > 0){
-                                      double hours = (nowMs - lastEnergyAt) / 3600000.0;
-                                      if(hours < 0.01){
-                                          pvKwh += pvW/1000.0 * hours;
-                                          loadKwh += loadW/1000.0 * hours;
-                                          wapdaKwh += wapdaW/1000.0 * hours;
-                                      }
-                                  }
-                                  lastEnergyAt = nowMs;
                                   String mode = mod.startsWith("L") ? "Line (Wapda)" :
                                                 mod.startsWith("B") ? "Battery" :
                                                 mod.startsWith("S") ? "Standby" :
                                                 mod.startsWith("H") ? "Hybrid / PV" : mod;
                                   setStatus("● LIVE  •  " + mode + "  •  " +
-                                      new java.text.SimpleDateFormat("hh:mm:ss a").format(new Date()));
-                                  final String aText = String.format(Locale.US, "%.1f A", loadA);
-                                  runOnUiThread(() -> {
-                                      lcdLoad.setText(Math.round(loadW) + " W");
-                                      lcdLoadA.setText(aText + "   •   " + Math.round(loadPct) + "%");
-                                      lcdPv.setText(Math.round(pvW) + " W");
-                                      lcdWapda.setText(Math.round(wapdaW) + " W");
-                                      String sc = loadW > 2000 && loadW > pvW ? "#EF4444" :
-                                                  loadW > 1000 && loadW > pvW ? "#EAB308" : "#22C55E";
-                                      sideBar.setBackgroundColor(Color.parseColor(sc));
-                                  });
+                                      new java.text.SimpleDateFormat("HH:mm:ss").format(new Date()));
                                   if(pvW >= loadW && pvW > 50){
-                                      setBanner("☀ PV pura load utha raha hai\nExtra " + Math.round(pvW-loadW) + " W", "#15803D");
+                                      setBanner("☀ PV pura load utha raha hai\nExtra " + Math.round(pvW-loadW) + " W", "#166534");
                                   } else if(loadW > 2000 && loadW > pvW){
-                                      setBanner("🔴 Load 2kW se zyada hai!\nSharing: Wapda " + Math.round(wapdaW) + " W", "#B91C1C");
+                                      setBanner("🔴 Load 2kW se zyada hai!\nSharing: Wapda " + Math.round(wapdaW) + " W", "#991B1B");
                                   } else if(loadW > 1000 && loadW > pvW){
-                                      setBanner("🟡 Load 1kW se zyada hai\nSharing: Wapda " + Math.round(wapdaW) + " W", "#B45309");
+                                      setBanner("🟡 Load 1kW se zyada hai\nSharing: Wapda " + Math.round(wapdaW) + " W", "#92400E");
                                   } else if(pvW > 50){
-                                      setBanner("⚡ Sharing mode\nPV " + Math.round(pvW) + " W  •  Wapda " + Math.round(wapdaW) + " W", "#1D4ED8");
+                                      setBanner("⚡ Sharing mode\nPV " + Math.round(pvW) + " W  •  Wapda " + Math.round(wapdaW) + " W", "#1E40AF");
                                   } else {
-                                      setBanner("🌙 PV band hai, load Wapda pe hai\nWapda " + Math.round(wapdaW) + " W", "#475569");
+                                      setBanner("🌙 PV band hai, load Wapda pe hai\nWapda " + Math.round(wapdaW) + " W", "#334155");
                                   }
                                   checkAlarm(loadW, pvW);
                                   checkCritical(gridV, pvW, pvV, temp, battPct, loadW, outV);
@@ -675,31 +561,18 @@ jobs:
                                   setCard(1, Math.round(wapdaW) + " W", gridV + " V • " + gridHz + " Hz");
                                   setCard(2, Math.round(loadW) + " W",
                                       Math.round(loadPct) + "% • " + Math.round(outVA) + " VA");
-                                  setCard(3, aText, outV + " V • " + outHz + " Hz");
-                                  setCard(4, battV + " V",
+                                  setCard(3, battV + " V",
                                       Math.round(battPct) + "% • Ch " + chargeA + "A • Dis " + dischargeA + "A");
-                                  setCard(5, outV + " V", outHz + " Hz • " + Math.round(outVA) + " VA");
-                                  setCard(6, Math.round(temp) + " °C", temp >= 75 ? "CRITICAL" : temp >= 65 ? "Zyada hai" : "Normal");
-                                  setCard(7, mode, "Inverter mode");
-                                  setCard(8, String.format(Locale.US,"%.2f kWh", pvKwh),
-                                      "Load " + String.format(Locale.US,"%.2f", loadKwh) + " kWh");
-                                  setCard(9, "Rs " + Math.round(pvKwh * unitRate),
-                                      "Rate Rs " + Math.round(unitRate) + "/unit");
-                                  setCard(10, String.format(Locale.US,"%.2f kWh", wapdaKwh),
-                                      "Kharcha Rs " + Math.round(wapdaKwh * unitRate));
-                                  double battWh = 4800 * battPct / 100.0;
-                                  String backup = loadW > 20 ?
-                                      String.format(Locale.US,"%.1f ghante", battWh / loadW) : "--";
-                                  setCard(11, backup, "Battery " + Math.round(battPct) + "% pe andaza");
+                                  setCard(4, outV + " V", outHz + " Hz • " + Math.round(outVA) + " VA");
+                                  setCard(5, Math.round(temp) + " °C", "Mode: " + mode);
                                   setBar(0, pvW); setBar(1, wapdaW); setBar(2, loadW);
                               }
                               Thread.sleep(3000);
                           }
                       }catch(Exception e){
                           setStatus("Disconnected, retrying...");
-                          setBanner("Connection toota, dobara try ho raha hai...", "#475569");
+                          setBanner("Connection toota, dobara try ho raha hai...", "#334155");
                           addNotif("❌ Inverter se connection toot gaya");
-                          lastEnergyAt = 0;
                           try{ Thread.sleep(5000); }catch(Exception ignored){}
                       }
                   }
@@ -712,8 +585,7 @@ jobs:
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-34" "build-tools;34.0.0" || true
           gradle wrapper --gradle-version 8.7
           ./gradlew assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk SolarMonitor-v10-25Dec2026.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: SolarMonitor-v10-25Dec2026
-          path: SolarMonitor-v10-25Dec2026.apk
+          name: SolarMonitor-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
